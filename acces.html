@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Accès au formulaire</title>
+<style>
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#F1F5F9;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.c{background:#fff;border-radius:14px;box-shadow:0 2px 14px rgba(15,23,42,.12);padding:26px 22px;width:min(92vw,360px);text-align:center}
+h1{font-size:1.15rem;color:#0B2A6F;margin:0 0 4px}p{color:#64748B;font-size:.9rem;margin:4px 0 16px}
+input{width:100%;box-sizing:border-box;font-size:1.4rem;text-align:center;letter-spacing:.2em;padding:12px;border:2px solid #CBD5E1;border-radius:10px}
+button{width:100%;margin-top:12px;padding:13px;font-size:1.05rem;font-weight:700;color:#fff;background:#2563EB;border:0;border-radius:10px}
+button:disabled{opacity:.6}#e{color:#B91C1C;font-size:.9rem;min-height:1.2em;margin-top:10px}
+</style></head><body><div class="c"><h1>🔒 Accès au formulaire</h1><p>Saisissez le code d'accès pour continuer.</p>
+<input id="k" type="password" autocomplete="off" autocapitalize="off" autofocus placeholder="Code"><button id="b">Continuer</button><div id="e"></div></div>
+<script>
+const ITER=200000, enc=new TextEncoder(), H=location.hash.slice(1);
+const b64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((s.length+3)%4)),c=>c.charCodeAt(0));
+async function hm(key,data){const k=await crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign']);return new Uint8Array(await crypto.subtle.sign('HMAC',k,data))}
+async function go(){
+ const e=document.getElementById('e'),b=document.getElementById('b');e.textContent='';
+ if(!H){e.textContent="Ce lien est incomplet : rescannez le QR Code.";return}
+ if(!(window.crypto&&crypto.subtle)){e.textContent="Page à ouvrir en https (navigateur trop ancien ou lien http).";return}
+ b.disabled=true;b.textContent='Vérification…';
+ try{
+  const d=b64(H),sel=d.slice(0,16),iv=d.slice(16,28),tag=d.slice(28,44),ct=d.slice(44);
+  const km=await crypto.subtle.importKey('raw',enc.encode(document.getElementById('k').value.trim()),'PBKDF2',false,['deriveBits']);
+  const key=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:sel,iterations:ITER,hash:'SHA-256'},km,256));
+  const t=await hm(key,new Uint8Array([84,...iv,...ct]));
+  let ok=1;for(let i=0;i<16;i++)if(t[i]!==tag[i])ok=0;
+  if(!ok){e.textContent="Code incorrect.";b.disabled=false;b.textContent='Continuer';return}
+  const out=new Uint8Array(ct.length);
+  for(let i=0;i*32<ct.length;i++){const ks=await hm(key,new Uint8Array([...iv,i>>>24,(i>>>16)&255,(i>>>8)&255,i&255]));
+   for(let j=0;j<32&&i*32+j<ct.length;j++)out[i*32+j]=ct[i*32+j]^ks[j]}
+  const url=await new Response(new Blob([out]).stream().pipeThrough(new DecompressionStream('deflate'))).text();
+  location.replace(url);
+ }catch(x){e.textContent="Code incorrect ou lien illisible.";b.disabled=false;b.textContent='Continuer'}
+}
+document.getElementById('b').onclick=go;document.getElementById('k').onkeydown=ev=>{if(ev.key==='Enter')go()};
+</script></body></html>
